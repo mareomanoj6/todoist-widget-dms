@@ -1,10 +1,44 @@
 #!/usr/bin/env bash
 WIDGET_BIN="$HOME/.local/bin/todoist-desktop-widget.py"
-SIZE_FILE="$HOME/.local/share/todoist-widget/size.json"
+STATE_DIR="$HOME/.local/share/todoist-widget"
+SIZE_FILE="$STATE_DIR/size.json"
+DISMISSED_FILE="$STATE_DIR/dismissed_tiled"
+PID_FILE="${XDG_RUNTIME_DIR:-/tmp}/todoist-widget.pid"
 WIDGET_APP_ID="dev.local.todoist-desktop-widget"
 
-CURRENT_MODE="none"
-DISMISSED_TILED=0
+LAST_SENT_MODE=""
+
+get_daemon_pid() {
+  if [[ -f "$PID_FILE" ]]; then
+    local pid
+    pid=$(<"$PID_FILE")
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      echo "$pid"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+ensure_daemon() {
+  local mode="$1"
+  local pid
+  if pid=$(get_daemon_pid); then
+    echo "$pid"
+    return 0
+  fi
+
+  "$WIDGET_BIN" --mode "$mode" >/dev/null 2>&1 &
+  LAST_SENT_MODE="$mode"
+  for _ in {1..30}; do
+    if pid=$(get_daemon_pid); then
+      echo "$pid"
+      return 0
+    fi
+    sleep 0.05
+  done
+  return 1
+}
 
 is_real_todoist_open() {
   niri msg --json windows 2>/dev/null | jq -e --arg self "$WIDGET_APP_ID" '
@@ -51,51 +85,40 @@ is_widget_covered() {
     ' >/dev/null 2>&1
 }
 
-stop_widget() {
-  pkill -f "$WIDGET_BIN" 2>/dev/null || true
-  for _ in {1..10}; do
-    pgrep -f "$WIDGET_BIN" >/dev/null 2>&1 || break
-    sleep 0.05
-  done
-}
-
 sync_widget() {
-  if is_real_todoist_open; then
-    stop_widget
-    CURRENT_MODE="none"
-    DISMISSED_TILED=0
-    return
-  fi
-
-  local running=0
-  if pgrep -f "$WIDGET_BIN" >/dev/null 2>&1; then
-    running=1
-  fi
-
-  if [[ "$CURRENT_MODE" == "tiled" && "$running" -eq 0 ]]; then
-    DISMISSED_TILED=1
-    CURRENT_MODE="none"
-  fi
-
   local target_mode="widget"
-  if is_widget_covered; then
-    if [[ "$DISMISSED_TILED" -eq 0 ]]; then
-      target_mode="tiled"
-    else
+
+  if is_real_todoist_open; then
+    rm -f "$DISMISSED_FILE"
+    target_mode="hidden"
+  elif is_widget_covered; then
+    if [[ -f "$DISMISSED_FILE" ]]; then
       target_mode="widget"
+    else
+      target_mode="tiled"
     fi
   else
-    DISMISSED_TILED=0
+    rm -f "$DISMISSED_FILE"
     target_mode="widget"
   fi
 
-  if [[ "$target_mode" != "$CURRENT_MODE" || "$running" -eq 0 ]]; then
-    stop_widget
-    "$WIDGET_BIN" --mode "$target_mode" >/dev/null 2>&1 &
-    CURRENT_MODE="$target_mode"
+  local pid
+  if ! pid=$(get_daemon_pid); then
+    ensure_daemon "$target_mode" >/dev/null || true
+    return
+  fi
+
+  if [[ "$target_mode" != "$LAST_SENT_MODE" ]]; then
+    case "$target_mode" in
+      widget) kill -USR1 "$pid" 2>/dev/null || true ;;
+      tiled)  kill -USR2 "$pid" 2>/dev/null || true ;;
+      hidden) kill -HUP  "$pid" 2>/dev/null || true ;;
+    esac
+    LAST_SENT_MODE="$target_mode"
   fi
 }
 
+rm -f "$DISMISSED_FILE"
 sync_widget
 
 niri msg --json event-stream | while IFS= read -r event; do
