@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import os
 from ctypes import CDLL
 from ctypes.util import find_library
@@ -12,6 +13,10 @@ gi.require_version("Gtk4LayerShell", "1.0")
 gi.require_version("WebKit", "6.0")
 
 from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell, WebKit
+
+MIN_W, MIN_H = 280, 300
+MAX_W, MAX_H = 1400, 1200
+DEFAULT_W, DEFAULT_H = 380, 620
 
 GTK_CSS = """
 window.todoist-widget {
@@ -43,6 +48,53 @@ main {
 """
 
 
+def load_size(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        w = max(MIN_W, min(MAX_W, int(data.get("width", DEFAULT_W))))
+        h = max(MIN_H, min(MAX_H, int(data.get("height", DEFAULT_H))))
+        return w, h
+    except Exception:
+        return DEFAULT_W, DEFAULT_H
+
+
+def save_size(path, w, h):
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"width": int(w), "height": int(h)}, f)
+    except Exception:
+        pass
+
+
+def make_resize_handle(win, state, size_file, resize_x, resize_y, cursor_name, width_req, height_req, halign, valign):
+    handle = Gtk.Box()
+    handle.set_size_request(width_req, height_req)
+    handle.set_halign(halign)
+    handle.set_valign(valign)
+    handle.set_cursor(Gdk.Cursor.new_from_name(cursor_name, None))
+
+    drag = Gtk.GestureDrag.new()
+    drag.set_button(1)
+
+    def on_drag_update(_gesture, offset_x, offset_y):
+        cur_w = win.get_width() or state["w"]
+        cur_h = win.get_height() or state["h"]
+        new_w = max(MIN_W, min(MAX_W, cur_w - int(offset_x))) if resize_x else cur_w
+        new_h = max(MIN_H, min(MAX_H, cur_h + int(offset_y))) if resize_y else cur_h
+        if new_w != cur_w or new_h != cur_h:
+            state["w"], state["h"] = new_w, new_h
+            win.set_default_size(new_w, new_h)
+
+    def on_drag_end(_gesture, _offset_x, _offset_y):
+        save_size(size_file, state["w"], state["h"])
+
+    drag.connect("drag-update", on_drag_update)
+    drag.connect("drag-end", on_drag_end)
+    handle.add_controller(drag)
+    return handle
+
+
 def on_activate(app):
     css_provider = Gtk.CssProvider()
     css_provider.load_from_string(GTK_CSS)
@@ -52,9 +104,18 @@ def on_activate(app):
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
     )
 
+    data_dir = os.path.expanduser("~/.local/share/todoist-widget/data")
+    cache_dir = os.path.expanduser("~/.cache/todoist-widget")
+    size_file = os.path.expanduser("~/.local/share/todoist-widget/size.json")
+    os.makedirs(data_dir, exist_ok=True)
+    os.makedirs(cache_dir, exist_ok=True)
+
+    init_w, init_h = load_size(size_file)
+    state = {"w": init_w, "h": init_h}
+
     win = Gtk.ApplicationWindow(application=app)
     win.add_css_class("todoist-widget")
-    win.set_default_size(380, 620)
+    win.set_default_size(init_w, init_h)
 
     LayerShell.init_for_window(win)
     LayerShell.set_layer(win, LayerShell.Layer.BOTTOM)
@@ -63,11 +124,6 @@ def on_activate(app):
     LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
     LayerShell.set_margin(win, LayerShell.Edge.TOP, 48)
     LayerShell.set_margin(win, LayerShell.Edge.RIGHT, 20)
-
-    data_dir = os.path.expanduser("~/.local/share/todoist-widget/data")
-    cache_dir = os.path.expanduser("~/.cache/todoist-widget")
-    os.makedirs(data_dir, exist_ok=True)
-    os.makedirs(cache_dir, exist_ok=True)
 
     session = WebKit.NetworkSession.new(data_dir, cache_dir)
     session.get_cookie_manager().set_persistent_storage(
@@ -91,10 +147,27 @@ def on_activate(app):
     webview.set_vexpand(True)
     webview.load_uri("https://app.todoist.com/app/today")
 
+    overlay = Gtk.Overlay()
+    overlay.set_child(webview)
+
+    left_handle = make_resize_handle(
+        win, state, size_file, True, False, "ew-resize", 8, -1, Gtk.Align.START, Gtk.Align.FILL
+    )
+    bottom_handle = make_resize_handle(
+        win, state, size_file, False, True, "ns-resize", -1, 8, Gtk.Align.FILL, Gtk.Align.END
+    )
+    corner_handle = make_resize_handle(
+        win, state, size_file, True, True, "nesw-resize", 16, 16, Gtk.Align.START, Gtk.Align.END
+    )
+
+    overlay.add_overlay(left_handle)
+    overlay.add_overlay(bottom_handle)
+    overlay.add_overlay(corner_handle)
+
     frame = Gtk.Box()
     frame.add_css_class("widget-frame")
     frame.set_overflow(Gtk.Overflow.HIDDEN)
-    frame.append(webview)
+    frame.append(overlay)
 
     win.set_child(frame)
     win.present()
