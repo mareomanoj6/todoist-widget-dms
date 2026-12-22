@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 import os
 from ctypes import CDLL
+from ctypes.util import find_library
 
-CDLL("libgtk4-layer-shell.so.0")
+CDLL(find_library("gtk4-layer-shell") or "libgtk4-layer-shell.so.0")
 
 import gi
 gi.require_version("Gtk", "4.0")

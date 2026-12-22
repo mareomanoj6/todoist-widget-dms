@@ -9,7 +9,7 @@ A native Wayland desktop widget for **Ubuntu + Niri + DankMaterialShell (DMS)** 
 ## Requirements
 
 - Ubuntu / Debian-based system running **Niri** (Wayland) and **DMS**
-- `python3-gi`, `gir1.2-gtk4layershell-1.0`, `gir1.2-webkit-6.0`, `jq` (installed automatically by `install.sh`)
+- `python3-gi`, `libgtk4-layer-shell0`, `gir1.2-gtk4layershell-1.0`, `gir1.2-webkit-6.0`, `jq` (installed automatically by `install.sh`)
 
 ## Installation
 

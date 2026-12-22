@@ -9,7 +9,7 @@ WATCHER_BIN="$BIN_DIR/todoist-widget-watcher.sh"
 
 echo "[1/4] Installing dependencies..."
 sudo apt update
-sudo apt install -y python3-gi gir1.2-gtk4layershell-1.0 gir1.2-webkit-6.0 jq
+sudo apt install -y python3-gi libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0 gir1.2-webkit-6.0 jq
 
 echo "[2/4] Installing scripts to $BIN_DIR..."
 mkdir -p "$BIN_DIR" "$(dirname "$NIRI_CONFIG")"
