@@ -6,15 +6,54 @@ from ctypes.util import find_library
 CDLL(find_library("gtk4-layer-shell") or "libgtk4-layer-shell.so.0")
 
 import gi
+gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
 gi.require_version("WebKit", "6.0")
 
-from gi.repository import Gtk, Gtk4LayerShell as LayerShell, WebKit
+from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell, WebKit
+
+GTK_CSS = """
+window.todoist-widget {
+    background-color: transparent;
+}
+.widget-frame {
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: #1f1f1f;
+}
+"""
+
+TODOIST_CSS = """
+[data-testid="app-sidebar-container"],
+[data-testid="sidebar-resizer"],
+[data-testid="app-header"],
+#left_menu,
+#top_bar,
+button[aria-label*="sidebar" i] {
+    display: none !important;
+}
+
+#main_content,
+main {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+}
+"""
 
 
 def on_activate(app):
+    css_provider = Gtk.CssProvider()
+    css_provider.load_from_string(GTK_CSS)
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(),
+        css_provider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
+
     win = Gtk.ApplicationWindow(application=app)
+    win.add_css_class("todoist-widget")
     win.set_default_size(380, 620)
 
     LayerShell.init_for_window(win)
@@ -36,10 +75,28 @@ def on_activate(app):
         WebKit.CookiePersistentStorage.SQLITE,
     )
 
-    webview = WebKit.WebView(network_session=session)
+    ucm = WebKit.UserContentManager()
+    ucm.add_style_sheet(
+        WebKit.UserStyleSheet.new(
+            TODOIST_CSS,
+            WebKit.UserContentInjectedFrames.ALL_FRAMES,
+            WebKit.UserStyleLevel.USER,
+            None,
+            None,
+        )
+    )
+
+    webview = WebKit.WebView(network_session=session, user_content_manager=ucm)
+    webview.set_hexpand(True)
+    webview.set_vexpand(True)
     webview.load_uri("https://app.todoist.com/app/today")
 
-    win.set_child(webview)
+    frame = Gtk.Box()
+    frame.add_css_class("widget-frame")
+    frame.set_overflow(Gtk.Overflow.HIDDEN)
+    frame.append(webview)
+
+    win.set_child(frame)
     win.present()
 
 
