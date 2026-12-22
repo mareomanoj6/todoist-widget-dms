@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 from ctypes import CDLL
 from ctypes.util import find_library
 
@@ -17,6 +18,7 @@ from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell, WebKit
 MIN_W, MIN_H = 280, 300
 MAX_W, MAX_H = 1400, 1200
 DEFAULT_W, DEFAULT_H = 380, 620
+DEFAULT_GAP = 4
 
 GTK_CSS = """
 window.todoist-widget {
@@ -46,6 +48,23 @@ main {
     margin-left: 0 !important;
 }
 """
+
+
+def detect_niri_gap(default=DEFAULT_GAP):
+    candidates = [
+        os.path.expanduser("~/.config/niri/dms/layout.kdl"),
+        os.path.expanduser("~/.config/niri/config.kdl"),
+    ]
+    for path in candidates:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    match = re.match(r"^\s*gaps\s+(\d+)", line)
+                    if match:
+                        return int(match.group(1))
+        except OSError:
+            continue
+    return default
 
 
 def load_size(path):
@@ -112,6 +131,7 @@ def on_activate(app):
 
     init_w, init_h = load_size(size_file)
     state = {"w": init_w, "h": init_h}
+    gap = detect_niri_gap()
 
     win = Gtk.ApplicationWindow(application=app)
     win.add_css_class("todoist-widget")
@@ -122,8 +142,8 @@ def on_activate(app):
     LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.ON_DEMAND)
     LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
     LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
-    LayerShell.set_margin(win, LayerShell.Edge.TOP, 48)
-    LayerShell.set_margin(win, LayerShell.Edge.RIGHT, 20)
+    LayerShell.set_margin(win, LayerShell.Edge.TOP, gap)
+    LayerShell.set_margin(win, LayerShell.Edge.RIGHT, gap)
 
     session = WebKit.NetworkSession.new(data_dir, cache_dir)
     session.get_cookie_manager().set_persistent_storage(
