@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import json
 import os
 import re
@@ -9,11 +10,12 @@ CDLL(find_library("gtk4-layer-shell") or "libgtk4-layer-shell.so.0")
 
 import gi
 gi.require_version("Gdk", "4.0")
+gi.require_version("Gio", "2.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
 gi.require_version("WebKit", "6.0")
 
-from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell, WebKit
+from gi.repository import Gdk, Gio, Gtk, Gtk4LayerShell as LayerShell, WebKit
 
 MIN_W, MIN_H = 280, 300
 MAX_W, MAX_H = 1400, 1200
@@ -27,6 +29,9 @@ window.todoist-widget {
 .widget-frame {
     border-radius: 16px;
     border: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: #1f1f1f;
+}
+window.todoist-tiled {
     background-color: #1f1f1f;
 }
 """
@@ -114,36 +119,11 @@ def make_resize_handle(win, state, size_file, resize_x, resize_y, cursor_name, w
     return handle
 
 
-def on_activate(app):
-    css_provider = Gtk.CssProvider()
-    css_provider.load_from_string(GTK_CSS)
-    Gtk.StyleContext.add_provider_for_display(
-        Gdk.Display.get_default(),
-        css_provider,
-        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
-    )
-
+def build_webview():
     data_dir = os.path.expanduser("~/.local/share/todoist-widget/data")
     cache_dir = os.path.expanduser("~/.cache/todoist-widget")
-    size_file = os.path.expanduser("~/.local/share/todoist-widget/size.json")
     os.makedirs(data_dir, exist_ok=True)
     os.makedirs(cache_dir, exist_ok=True)
-
-    init_w, init_h = load_size(size_file)
-    state = {"w": init_w, "h": init_h}
-    gap = detect_niri_gap()
-
-    win = Gtk.ApplicationWindow(application=app)
-    win.add_css_class("todoist-widget")
-    win.set_default_size(init_w, init_h)
-
-    LayerShell.init_for_window(win)
-    LayerShell.set_layer(win, LayerShell.Layer.BOTTOM)
-    LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.ON_DEMAND)
-    LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
-    LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
-    LayerShell.set_margin(win, LayerShell.Edge.TOP, gap)
-    LayerShell.set_margin(win, LayerShell.Edge.RIGHT, gap)
 
     session = WebKit.NetworkSession.new(data_dir, cache_dir)
     session.get_cookie_manager().set_persistent_storage(
@@ -166,6 +146,45 @@ def on_activate(app):
     webview.set_hexpand(True)
     webview.set_vexpand(True)
     webview.load_uri("https://app.todoist.com/app/today")
+    return webview
+
+
+def on_activate(app, mode):
+    css_provider = Gtk.CssProvider()
+    css_provider.load_from_string(GTK_CSS)
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(),
+        css_provider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
+
+    size_file = os.path.expanduser("~/.local/share/todoist-widget/size.json")
+    init_w, init_h = load_size(size_file)
+    webview = build_webview()
+
+    win = Gtk.ApplicationWindow(application=app)
+    win.set_title("Todoist Widget")
+
+    if mode == "tiled":
+        win.add_css_class("todoist-tiled")
+        win.set_default_size(init_w, init_h)
+        win.set_child(webview)
+        win.present()
+        return
+
+    state = {"w": init_w, "h": init_h}
+    gap = detect_niri_gap()
+
+    win.add_css_class("todoist-widget")
+    win.set_default_size(init_w, init_h)
+
+    LayerShell.init_for_window(win)
+    LayerShell.set_layer(win, LayerShell.Layer.BOTTOM)
+    LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.ON_DEMAND)
+    LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+    LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
+    LayerShell.set_margin(win, LayerShell.Edge.TOP, gap)
+    LayerShell.set_margin(win, LayerShell.Edge.RIGHT, gap)
 
     overlay = Gtk.Overlay()
     overlay.set_child(webview)
@@ -194,6 +213,13 @@ def on_activate(app):
 
 
 if __name__ == "__main__":
-    app = Gtk.Application(application_id="dev.local.todoist-desktop-widget")
-    app.connect("activate", on_activate)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["widget", "tiled"], default="widget")
+    args = parser.parse_args()
+
+    app = Gtk.Application(
+        application_id="dev.local.todoist-desktop-widget",
+        flags=Gio.ApplicationFlags.NON_UNIQUE,
+    )
+    app.connect("activate", lambda a: on_activate(a, args.mode))
     app.run(None)
